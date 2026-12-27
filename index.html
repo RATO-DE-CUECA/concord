@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CONCORD</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--side:#1c1b22;--main:#14121f;--card:#27262f;--ac:#6c63ff;--mu:#98959f}
 *{box-sizing:border-box;margin:0}
@@ -49,6 +50,23 @@ dialog::backdrop{background:#000a}
 #pform{display:grid;gap:8px;margin-top:10px}select,textarea{font:inherit;color:inherit;background:var(--card);border:0;border-radius:10px;padding:9px}
 #videos{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px;max-height:42vh;overflow-y:auto;flex:none}
 #videos video{width:min(280px,100%);max-height:200px;background:#000;border-radius:10px;cursor:pointer}
+/* acabamento */
+:root{--side:#1d1e21;--main:#17181a;--card:#292b2f;--ac:#6c63ff;--mu:#9a9ca3}
+body{font-family:Figtree,system-ui,sans-serif;font-size:15px}
+button,input,select,textarea,label{border-radius:6px}
+button:hover{filter:brightness(1.2)}:focus-visible{outline:2px solid var(--ac)}
+.go,#canais button.on,#privadas button.on{color:#fff}.go{background:var(--ac);color:#fff;font-weight:600}
+aside{padding:14px 10px;gap:2px}aside>button,#troca{background:none;text-align:left;color:var(--mu);font-size:13px;padding:6px 10px}
+h1{font-size:17px;padding:0 10px}h2{margin:16px 10px 4px;font-size:12px}
+header{padding:12px 18px}
+#voz{border-bottom:1px solid var(--card);font-size:13px}
+.m,.m.eu{flex-direction:row;margin:0 -8px 8px;padding:4px 8px;border-radius:6px}.m:hover{background:#ffffff07}
+.c,.eu .c{max-width:none;flex:1;min-width:0;text-align:left}
+.c>small{font-size:12.5px;color:#d6d7da;font-weight:600}
+.b,.eu .b{background:none;padding:0;border-radius:0;display:block}
+.av{border-radius:10px;color:#fff}
+@media(hover:hover){.c>div:last-child button:not(.r){opacity:0}.m:hover button,.m:focus-within button{opacity:1!important}}
+form#f{border-radius:8px}
 </style>
 </head>
 <body>
@@ -61,16 +79,16 @@ dialog::backdrop{background:#000a}
 <small id="aviso" role="status"></small>
 </form>
 <div id="app" hidden>
-<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><button id="novocanal">+ Novo canal</button><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="meuperfil">👤 Meu perfil</button><button id="sino"></button><button id="sair">Sair</button></aside>
+<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><button id="novocanal">+ Novo canal</button><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">Trocar foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="meuperfil">Meu perfil</button><button id="sino"></button><button id="sair">Sair</button></aside>
 <main>
 <header id="titulo"></header>
 <div id="voz" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 18px">
-<button id="ventrar">📞 Entrar na voz</button><button id="vmudo" hidden>🎤 Mutar</button><button id="vcam" hidden>📷 Câmera</button><button id="vtela" hidden>🖥️ Tela</button><button id="vsair" hidden style="background:#b8364a">Desligar</button><small id="vinfo" role="status"></small></div>
+<button id="ventrar">Entrar na voz</button><button id="vmudo" hidden>Mutar</button><button id="vcam" hidden>Câmera</button><button id="vtela" hidden>Compartilhar tela</button><button id="vsair" hidden style="background:#b8364a">Desligar</button><small id="vinfo" role="status"></small></div>
 <div id="videos"></div>
 <div id="msgs"></div>
 <small id="digita" role="status" style="padding:0 18px;min-height:18px"></small>
 <div id="resp" hidden><span></span><button type="button" aria-label="Cancelar resposta">✕</button></div>
-<form id="f"><label title="Enviar arquivo">📎<input id="arq" type="file"></label><input id="t" placeholder="Mensagem" maxlength="2000" autocomplete="off"><button class="go">Enviar</button></form>
+<form id="f"><label title="Enviar arquivo">Anexar<input id="arq" type="file"></label><input id="t" placeholder="Mensagem" maxlength="2000" autocomplete="off"><button class="go">Enviar</button></form>
 </main>
 <aside id="info"><h2>ONLINE AGORA</h2><div id="online"></div></aside>
 </div>
@@ -80,7 +98,7 @@ dialog::backdrop{background:#000a}
 <p id="pbio" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
 <form id="pform">
 <textarea id="bio" maxlength="200" rows="3" placeholder="Sua biografia"></textarea>
-<select id="status" aria-label="Status"><option value="online">🟢 Online</option><option value="ausente">🌙 Ausente</option><option value="ocupado">⛔ Ocupado</option></select>
+<select id="status" aria-label="Status"><option value="online">Online</option><option value="ausente">Ausente</option><option value="ocupado">Ocupado</option></select>
 <small>Banner (imagem de até 2 MB)</small><input id="banner" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
 <button class="go">Salvar</button>
 </form>
@@ -127,7 +145,7 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
 }));
 
 const EMOJIS=["👍","❤️","😂","😮","😢","🔥"];
-const ICONE={online:"🟢",ausente:"🌙",ocupado:"⛔"};
+const ICONE={online:"",ausente:"(ausente)",ocupado:"(ocupado)"};
 async function verPerfil(id){
  const p=pessoas.find(x=>x.id===id);if(!p)return;
  const meu=id===eu.id;
@@ -171,8 +189,8 @@ function usarVideo(track,tipo){
  call.video?.stop();call.video=track;call.tipo=track?tipo:null;
  call.pares.forEach(p=>p.envio?.replaceTrack(track));
  call.eu.srcObject=track?new MediaStream([track]):null;call.eu.hidden=!track;
- $("#vcam").textContent=call.tipo==="cam"?"📷 Parar câmera":"📷 Câmera";
- $("#vtela").textContent=call.tipo==="tela"?"🖥️ Parar tela":"🖥️ Tela";
+ $("#vcam").textContent=call.tipo==="cam"?"Parar câmera":"Câmera";
+ $("#vtela").textContent=call.tipo==="tela"?"Parar tela":"Compartilhar tela";
  sinal("video",{on:!!track});
 }
 async function alternar(tipo){
@@ -235,18 +253,18 @@ $("#ventrar").onclick=async()=>{
   const {data}=await db.auth.getSession();db.realtime.setAuth(data.session.access_token);
   const c=db.channel("voz:"+nomeSala,{config:{private:true}});
   call={sala:nomeSala,mic,canal:c,pares:new Map(),eu:novaTela(),video:null,tipo:null};
-  $("#vcam").textContent="📷 Câmera";$("#vtela").textContent="🖥️ Tela";
+  $("#vcam").textContent="Câmera";$("#vtela").textContent="Compartilhar tela";
   let fila=Promise.resolve();
   ["ola","sinal","tchau","video"].forEach(t=>c.on("broadcast",{event:t},({payload})=>{fila=fila.then(()=>tratar(t,payload)).catch(console.error)}));
   c.subscribe(st=>{
-   if(st==="SUBSCRIBED"){sinal("ola",{});enviar("📞 Entrei na chamada de voz",undefined,nomeSala);pintarVoz()}
+   if(st==="SUBSCRIBED"){sinal("ola",{});enviar("Entrei na chamada de voz",undefined,nomeSala);pintarVoz()}
    if(st==="CHANNEL_ERROR"&&call?.canal===c){sairVoz();alert("Não entrou na voz. Confira se rodou o voz.sql.")}
   });
-  $("#vmudo").textContent="🎤 Mutar";pintarVoz();
+  $("#vmudo").textContent="Mutar";pintarVoz();
  }catch(e){alert("Não consegui usar o microfone: "+e.message)}
  $("#ventrar").disabled=false;
 };
-$("#vmudo").onclick=()=>{const t=call.mic.getAudioTracks()[0];t.enabled=!t.enabled;$("#vmudo").textContent=t.enabled?"🎤 Mutar":"🔇 Mutado"};
+$("#vmudo").onclick=()=>{const t=call.mic.getAudioTracks()[0];t.enabled=!t.enabled;$("#vmudo").textContent=t.enabled?"Mutar":"Ativar microfone"};
 $("#vsair").onclick=sairVoz;
 let resposta=null,listaCanais=["geral","jogos","planos"];
 async function carregarCanais(){
@@ -261,7 +279,7 @@ function mostrarDigitando(){
 function parouDigitar(id){clearTimeout(digitando.get(id)?.timer);digitando.delete(id);mostrarDigitando()}
 let avisos=false,audio=null,perdidas=0;
 try{avisos=localStorage.getItem("avisos")==="1"}catch{}
-const rotuloSino=()=>$("#sino").textContent=avisos?"🔔 Notificações ligadas":"🔕 Ativar notificações";
+const rotuloSino=()=>$("#sino").textContent=avisos?"Notificações: ligadas":"Notificações: desligadas";
 function ligarSom(){try{audio??=new AudioContext();audio.resume()}catch{}}
 document.addEventListener("click",ligarSom);
 function tocar(){
@@ -321,10 +339,10 @@ $("#foto").onchange=async ev=>{
  sala.send({type:"broadcast",event:"foto"});
 };
 function canais(){
- const botao=(c,rotulo)=>{const b=el("button",rotulo+(novas.has(c)?" 🔴":""),()=>abrir(c));if(c===canal)b.className="on";return b};
- $("#titulo").textContent=canal.startsWith("dm:")?"🔒 "+(pessoas.find(p=>p.id===outro(canal))?.nome||"Conversa privada"):"# "+canal;
+ const botao=(c,rotulo)=>{const b=el("button",rotulo+(novas.has(c)?"  •":""),()=>abrir(c));if(c===canal)b.className="on";return b};
+ $("#titulo").textContent=canal.startsWith("dm:")?"@ "+(pessoas.find(p=>p.id===outro(canal))?.nome||"Conversa privada"):"# "+canal;
  $("#canais").replaceChildren(...listaCanais.map(c=>botao(c,"# "+c)));
- $("#privadas").replaceChildren(...pessoas.filter(p=>p.id!==eu.id).map(p=>botao(chaveDM(p.id),"🔒 "+p.nome)));
+ $("#privadas").replaceChildren(...pessoas.filter(p=>p.id!==eu.id).map(p=>botao(chaveDM(p.id),p.nome)));
 }
 
 async function carregar(){
@@ -381,7 +399,7 @@ $("#arq").onchange=async ev=>{
  const f=ev.target.files[0];if(!f)return;
  const destino=canal,pasta=destino.startsWith("dm:")?"/dm/"+outro(destino):"";
  const caminho=eu.id+pasta+"/"+Date.now()+"-"+f.name.replace(/[^\w.-]/g,"_");
- if(!erro((await db.storage.from("arquivos").upload(caminho,f)).error))await enviar("📎 "+f.name,caminho,destino);
+ if(!erro((await db.storage.from("arquivos").upload(caminho,f)).error))await enviar("Arquivo: "+f.name,caminho,destino);
  ev.target.value="";
 };
 </script>
