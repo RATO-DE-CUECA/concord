@@ -55,7 +55,7 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 <small id="aviso" role="status"></small>
 </form>
 <div id="app" hidden>
-<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sino"></button><button id="sair">Sair</button></aside>
+<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><button id="novocanal">+ Novo canal</button><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sino"></button><button id="sair">Sair</button></aside>
 <main>
 <header id="titulo"></header>
 <div id="msgs"></div>
@@ -97,15 +97,20 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
   .on("broadcast",{event:"digitando"},({payload:p})=>{
    clearTimeout(digitando.get(p.id)?.timer);
    digitando.set(p.id,{nome:p.nome,canal:p.canal,timer:setTimeout(()=>parouDigitar(p.id),3500)});mostrarDigitando()})
+  .on("postgres_changes",{event:"*",schema:"public",table:"canais"},carregarCanais)
   .on("presence",{event:"join"},({newPresences})=>{if(newPresences.some(n=>!pessoas.some(p=>p.id===n.id)))carregarFotos()})
   .on("presence",{event:"sync"},mostrarOnline)
   .on("broadcast",{event:"foto"},carregarFotos)
   .subscribe(async st=>{if(st==="SUBSCRIBED"){await sala.track({id:eu.id,nome:eu.user_metadata.nome||"Sem nome"});carregarFotos()}});
- canais();carregar();
+ canais();carregar();carregarCanais();
 }));
 
 const EMOJIS=["👍","❤️","😂","😮","😢","🔥"];
-let resposta=null;
+let resposta=null,listaCanais=["geral","jogos","planos"];
+async function carregarCanais(){
+ const {data}=await db.from("canais").select("nome").order("criado_em");
+ if(data){listaCanais=data.map(c=>c.nome);canais()}
+}
 const digitando=new Map();let ultimoAviso=0;
 function mostrarDigitando(){
  const n=[...digitando.values()].filter(d=>d.canal===canal).map(d=>d.nome);
@@ -176,7 +181,7 @@ $("#foto").onchange=async ev=>{
 function canais(){
  const botao=(c,rotulo)=>{const b=el("button",rotulo+(novas.has(c)?" 🔴":""),()=>abrir(c));if(c===canal)b.className="on";return b};
  $("#titulo").textContent=canal.startsWith("dm:")?"🔒 "+(pessoas.find(p=>p.id===outro(canal))?.nome||"Conversa privada"):"# "+canal;
- $("#canais").replaceChildren(...["geral","jogos","planos"].map(c=>botao(c,"# "+c)));
+ $("#canais").replaceChildren(...listaCanais.map(c=>botao(c,"# "+c)));
  $("#privadas").replaceChildren(...pessoas.filter(p=>p.id!==eu.id).map(p=>botao(chaveDM(p.id),"🔒 "+p.nome)));
 }
 
@@ -219,6 +224,14 @@ $("#t").oninput=()=>{
  if(!sala||!$("#t").value.trim()||Date.now()-ultimoAviso<2000)return;
  ultimoAviso=Date.now();
  sala.send({type:"broadcast",event:"digitando",payload:{id:eu.id,nome:eu.user_metadata.nome||"Sem nome",canal}});
+};
+$("#novocanal").onclick=async()=>{
+ const nome=(prompt("Nome do novo canal:")||"").trim().toLowerCase().replace(/\s+/g,"-");
+ if(!nome)return;
+ if(!/^[a-z0-9_-]{1,20}$/.test(nome))return alert("Use até 20 letras sem acento, números, - ou _.");
+ if(listaCanais.includes(nome))return abrir(nome);
+ if(erro((await db.from("canais").insert({nome})).error))return;
+ await carregarCanais();abrir(nome);
 };
 $("#resp button").onclick=()=>responder(null);
 $("#f").onsubmit=async ev=>{ev.preventDefault();const t=$("#t").value.trim();if(t&&await enviar(t))$("#t").value=""};
