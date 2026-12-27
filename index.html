@@ -36,6 +36,10 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 #t{flex:1}#arq{display:none}label{padding:9px}
 @media(max-width:900px){#app{grid-template-columns:200px 1fr}#info{display:none}}
 @media(max-width:600px){#app{grid-template-columns:1fr;grid-template-rows:auto 1fr}#app>aside{flex-direction:row;align-items:center;overflow-x:auto;padding:8px}#app>aside>*{flex:none}#canais{flex-direction:row}#app>aside h2,#online{display:none}#sair{margin:0}}
+#privadas{display:flex;flex-direction:column;gap:2px}
+#privadas button{text-align:left;background:none;color:var(--mu)}
+#privadas button.on{background:var(--card);color:#fff}
+@media(max-width:600px){#privadas{flex-direction:row}}
 </style>
 </head>
 <body>
@@ -48,7 +52,7 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 <small id="aviso" role="status"></small>
 </form>
 <div id="app" hidden>
-<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sair">Sair</button></aside>
+<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sair">Sair</button></aside>
 <main>
 <header id="titulo"></header>
 <div id="msgs"></div>
@@ -82,26 +86,33 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
  if(!s||eu)return;
  eu=s.user;$("#auth").hidden=true;$("#app").hidden=false;
  sala=db.channel("concord");
- sala.on("postgres_changes",{event:"*",schema:"public",table:"mensagens"},carregar)
+ sala.on("postgres_changes",{event:"*",schema:"public",table:"mensagens"},p=>{
+   const m=p.new;if(p.eventType==="INSERT"&&m.canal!==canal&&m.autor!==eu.id){novas.add(m.canal);canais()}carregar()})
+  .on("presence",{event:"join"},({newPresences})=>{if(newPresences.some(n=>!pessoas.some(p=>p.id===n.id)))carregarFotos()})
   .on("presence",{event:"sync"},mostrarOnline)
   .on("broadcast",{event:"foto"},carregarFotos)
   .subscribe(async st=>{if(st==="SUBSCRIBED"){await sala.track({id:eu.id,nome:eu.user_metadata.nome||"Sem nome"});carregarFotos()}});
  canais();carregar();
 }));
 
-let fotos={};
+let fotos={},pessoas=[],novas=new Set();
+const chaveDM=id=>"dm:"+[eu.id,id].sort().join(":");
+const outro=c=>c.split(":").slice(1).find(i=>i!==eu.id)||eu.id;
+function abrir(c){canal=c;novas.delete(c);$("#msgs").replaceChildren();canais();carregar()}
 function avatar(nome,id){const a=el("div",nome[0].toUpperCase());a.className="av";a.style.background="hsl("+[...nome].reduce((t,c)=>t+c.charCodeAt(0)*7,0)%360+" 50% 45%)";if(fotos[id]){a.textContent="";a.style.backgroundImage="url('"+fotos[id]+"')"}return a}
 function mostrarOnline(){
  const u=new Map(Object.values(sala.presenceState()).map(v=>[v[0].id,v[0].nome]));
  $("#online").replaceChildren(...[...u].map(([id,x])=>{const p=el("div","");p.className="p";p.append(avatar(x,id),el("span",x));return p}));
 }
 async function carregarFotos(){
- const {data}=await db.from("perfis").select("id, foto").not("foto","is",null);
- if(data?.length){
-  const r=await db.storage.from("arquivos").createSignedUrls(data.map(p=>p.foto),86400);
-  data.forEach((p,i)=>fotos[p.id]=r.data?.[i]?.signedUrl);
+ const {data}=await db.from("perfis").select("id, nome, foto");
+ pessoas=data||[];
+ const comFoto=pessoas.filter(p=>p.foto);
+ if(comFoto.length){
+  const r=await db.storage.from("arquivos").createSignedUrls(comFoto.map(p=>p.foto),86400);
+  comFoto.forEach((p,i)=>fotos[p.id]=r.data?.[i]?.signedUrl);
  }
- mostrarOnline();carregar();
+ mostrarOnline();canais();carregar();
 }
 $("#foto").onchange=async ev=>{
  const f=ev.target.files[0];ev.target.value="";if(!f)return;
@@ -113,8 +124,10 @@ $("#foto").onchange=async ev=>{
  sala.send({type:"broadcast",event:"foto"});
 };
 function canais(){
- $("#titulo").textContent="# "+canal;
- $("#canais").replaceChildren(...["geral","jogos","planos"].map(c=>{const b=el("button","# "+c,()=>{canal=c;canais();carregar()});if(c===canal)b.className="on";return b}));
+ const botao=(c,rotulo)=>{const b=el("button",rotulo+(novas.has(c)?" 🔴":""),()=>abrir(c));if(c===canal)b.className="on";return b};
+ $("#titulo").textContent=canal.startsWith("dm:")?"🔒 "+(pessoas.find(p=>p.id===outro(canal))?.nome||"Conversa privada"):"# "+canal;
+ $("#canais").replaceChildren(...["geral","jogos","planos"].map(c=>botao(c,"# "+c)));
+ $("#privadas").replaceChildren(...pessoas.filter(p=>p.id!==eu.id).map(p=>botao(chaveDM(p.id),"🔒 "+p.nome)));
 }
 
 async function carregar(){
@@ -140,15 +153,16 @@ async function baixar(caminho){
  const {data,error}=await db.storage.from("arquivos").createSignedUrl(caminho,60,{download:true});
  if(!erro(error))location.href=data.signedUrl;
 }
-async function enviar(texto,arquivo){
- const e=erro((await db.from("mensagens").insert({canal,texto,arquivo})).error);
+async function enviar(texto,arquivo,destino=canal){
+ const e=erro((await db.from("mensagens").insert({canal:destino,texto,arquivo})).error);
  if(!e)carregar();return !e;
 }
 $("#f").onsubmit=async ev=>{ev.preventDefault();const t=$("#t").value.trim();if(t&&await enviar(t))$("#t").value=""};
 $("#arq").onchange=async ev=>{
  const f=ev.target.files[0];if(!f)return;
- const caminho=eu.id+"/"+Date.now()+"-"+f.name.replace(/[^\w.-]/g,"_");
- if(!erro((await db.storage.from("arquivos").upload(caminho,f)).error))await enviar("📎 "+f.name,caminho);
+ const destino=canal,pasta=destino.startsWith("dm:")?"/dm/"+outro(destino):"";
+ const caminho=eu.id+pasta+"/"+Date.now()+"-"+f.name.replace(/[^\w.-]/g,"_");
+ if(!erro((await db.storage.from("arquivos").upload(caminho,f)).error))await enviar("📎 "+f.name,caminho,destino);
  ev.target.value="";
 };
 </script>
