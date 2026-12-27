@@ -47,6 +47,8 @@ dialog{margin:auto;width:min(360px,92vw);background:var(--side);color:inherit;bo
 dialog::backdrop{background:#000a}
 #capa{width:100%;height:110px;object-fit:cover;border-radius:10px;background:var(--ac)}
 #pform{display:grid;gap:8px;margin-top:10px}select,textarea{font:inherit;color:inherit;background:var(--card);border:0;border-radius:10px;padding:9px}
+#videos{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px;max-height:42vh;overflow-y:auto;flex:none}
+#videos video{width:min(280px,100%);max-height:200px;background:#000;border-radius:10px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -63,7 +65,8 @@ dialog::backdrop{background:#000a}
 <main>
 <header id="titulo"></header>
 <div id="voz" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 18px">
-<button id="ventrar">📞 Entrar na voz</button><button id="vmudo" hidden>🎤 Mutar</button><button id="vsair" hidden style="background:#b8364a">Desligar</button><small id="vinfo" role="status"></small></div>
+<button id="ventrar">📞 Entrar na voz</button><button id="vmudo" hidden>🎤 Mutar</button><button id="vcam" hidden>📷 Câmera</button><button id="vtela" hidden>🖥️ Tela</button><button id="vsair" hidden style="background:#b8364a">Desligar</button><small id="vinfo" role="status"></small></div>
+<div id="videos"></div>
 <div id="msgs"></div>
 <small id="digita" role="status" style="padding:0 18px;min-height:18px"></small>
 <div id="resp" hidden><span></span><button type="button" aria-label="Cancelar resposta">✕</button></div>
@@ -151,28 +154,54 @@ $("#pform").onsubmit=async ev=>{
 };
 let call=null;
 function pintarVoz(){
- $("#ventrar").hidden=!!call;$("#vmudo").hidden=$("#vsair").hidden=!call;
+ $("#ventrar").hidden=!!call;$("#vmudo").hidden=$("#vsair").hidden=$("#vcam").hidden=!call;
+ $("#vtela").hidden=!call||!navigator.mediaDevices?.getDisplayMedia;
  if(!call){$("#vinfo").textContent="";return}
  const onde=call.sala.startsWith("dm:")?"conversa privada":"#"+call.sala;
  const gente=[...call.pares.values()].map(p=>p.nome+(p.pc.connectionState==="connected"?"":" (conectando)"));
  $("#vinfo").textContent="Voz em "+onde+": "+(gente.length?"você, "+gente.join(", "):"só você");
 }
-function derrubar(id){const p=call?.pares.get(id);if(!p)return;p.pc.close();p.som.remove();call.pares.delete(id);pintarVoz()}
+function derrubar(id){const p=call?.pares.get(id);if(!p)return;p.pc.close();p.som.remove();p.tela.remove();call.pares.delete(id);pintarVoz()}
 function sinal(event,dados){call?.canal.send({type:"broadcast",event,payload:{de:eu.id,nome:eu.user_metadata.nome,...dados}})}
+function novaTela(){
+ const v=document.createElement("video");v.autoplay=v.muted=v.playsInline=true;v.hidden=true;
+ v.onclick=()=>v.requestFullscreen?.();$("#videos").append(v);return v;
+}
+function usarVideo(track,tipo){
+ call.video?.stop();call.video=track;call.tipo=track?tipo:null;
+ call.pares.forEach(p=>p.envio?.replaceTrack(track));
+ call.eu.srcObject=track?new MediaStream([track]):null;call.eu.hidden=!track;
+ $("#vcam").textContent=call.tipo==="cam"?"📷 Parar câmera":"📷 Câmera";
+ $("#vtela").textContent=call.tipo==="tela"?"🖥️ Parar tela":"🖥️ Tela";
+ sinal("video",{on:!!track});
+}
+async function alternar(tipo){
+ const c=call;if(!c)return;
+ if(c.tipo===tipo)return usarVideo(null);
+ try{
+  const m=tipo==="cam"?await navigator.mediaDevices.getUserMedia({video:{width:640,height:480}}):await navigator.mediaDevices.getDisplayMedia({video:true});
+  const t=m.getVideoTracks()[0];
+  if(call!==c)return t.stop();
+  t.onended=()=>{if(call===c&&c.video===t)usarVideo(null)};usarVideo(t,tipo);
+ }catch(e){if(e.name!=="NotAllowedError")alert("Não consegui abrir: "+e.message)}
+}
+$("#vcam").onclick=()=>alternar("cam");$("#vtela").onclick=()=>alternar("tela");
 function novoPar(id,nome){
  derrubar(id);
  const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]}),som=document.createElement("audio");
  som.autoplay=true;document.body.append(som);
  call.mic.getTracks().forEach(t=>pc.addTrack(t,call.mic));
- pc.ontrack=e=>{som.srcObject=e.streams[0];som.play().catch(()=>{})};
+ const tela=novaTela();
+ pc.ontrack=e=>{const el=e.track.kind==="audio"?som:tela;el.srcObject=new MediaStream([e.track]);el.play().catch(()=>{})};
  pc.onicecandidate=e=>e.candidate&&sinal("sinal",{para:id,ice:e.candidate});
- pc.onconnectionstatechange=pintarVoz;
- const par={pc,som,nome,espera:[]};call.pares.set(id,par);pintarVoz();return par;
+ pc.onconnectionstatechange=()=>{if(pc.connectionState==="connected")sinal("video",{para:id,on:!!call?.video});pintarVoz()};
+ const par={pc,som,tela,nome,espera:[]};call.pares.set(id,par);pintarVoz();return par;
 }
 async function tratar(tipo,m){
  if(!call||m.de===eu.id||(m.para&&m.para!==eu.id))return;
  if(tipo==="tchau")return derrubar(m.de);
- if(tipo==="ola"){const p=novoPar(m.de,m.nome);await p.pc.setLocalDescription(await p.pc.createOffer());return sinal("sinal",{para:m.de,sdp:p.pc.localDescription})}
+ if(tipo==="ola"){const p=novoPar(m.de,m.nome);p.envio=p.pc.addTransceiver("video",{direction:"sendrecv"}).sender;await p.envio.replaceTrack(call.video);await p.pc.setLocalDescription(await p.pc.createOffer());return sinal("sinal",{para:m.de,sdp:p.pc.localDescription})}
+ if(tipo==="video"){const q=call.pares.get(m.de);if(q)q.tela.hidden=!m.on;return}
  let p=call.pares.get(m.de);
  if(m.sdp){
   if(m.sdp.type==="offer"){
@@ -181,6 +210,10 @@ async function tratar(tipo,m){
   }
   if(!p)return;
   await p.pc.setRemoteDescription(m.sdp);
+  if(m.sdp.type==="offer"){
+   const tv=p.pc.getTransceivers().find(t=>t.receiver.track.kind==="video");
+   if(tv){tv.direction="sendrecv";p.envio=tv.sender;await p.envio.replaceTrack(call.video)}
+  }
   for(const c of p.espera.splice(0))await p.pc.addIceCandidate(c);
   if(m.sdp.type==="offer"){await p.pc.setLocalDescription(await p.pc.createAnswer());sinal("sinal",{para:m.de,sdp:p.pc.localDescription})}
  }else if(m.ice){
@@ -191,7 +224,7 @@ async function tratar(tipo,m){
 async function sairVoz(){
  if(!call)return;
  sinal("tchau",{});
- const c=call;[...c.pares.keys()].forEach(derrubar);c.mic.getTracks().forEach(t=>t.stop());call=null;pintarVoz();
+ const c=call;[...c.pares.keys()].forEach(derrubar);c.mic.getTracks().forEach(t=>t.stop());c.video?.stop();c.eu.remove();call=null;pintarVoz();
  await db.removeChannel(c.canal);
 }
 $("#ventrar").onclick=async()=>{
@@ -201,9 +234,10 @@ $("#ventrar").onclick=async()=>{
   const mic=await navigator.mediaDevices.getUserMedia({audio:true});
   const {data}=await db.auth.getSession();db.realtime.setAuth(data.session.access_token);
   const c=db.channel("voz:"+nomeSala,{config:{private:true}});
-  call={sala:nomeSala,mic,canal:c,pares:new Map()};
+  call={sala:nomeSala,mic,canal:c,pares:new Map(),eu:novaTela(),video:null,tipo:null};
+  $("#vcam").textContent="📷 Câmera";$("#vtela").textContent="🖥️ Tela";
   let fila=Promise.resolve();
-  ["ola","sinal","tchau"].forEach(t=>c.on("broadcast",{event:t},({payload})=>{fila=fila.then(()=>tratar(t,payload)).catch(console.error)}));
+  ["ola","sinal","tchau","video"].forEach(t=>c.on("broadcast",{event:t},({payload})=>{fila=fila.then(()=>tratar(t,payload)).catch(console.error)}));
   c.subscribe(st=>{
    if(st==="SUBSCRIBED"){sinal("ola",{});enviar("📞 Entrei na chamada de voz",undefined,nomeSala);pintarVoz()}
    if(st==="CHANNEL_ERROR"&&call?.canal===c){sairVoz();alert("Não entrou na voz. Confira se rodou o voz.sql.")}
