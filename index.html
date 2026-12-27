@@ -40,6 +40,9 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 #privadas button{text-align:left;background:none;color:var(--mu)}
 #privadas button.on{background:var(--card);color:#fff}
 @media(max-width:600px){#privadas{flex-direction:row}}
+#resp{margin:0 12px;padding:6px 10px;border-left:3px solid var(--ac);display:flex;justify-content:space-between;gap:8px;color:var(--mu);font-size:12px}
+.q{font-size:12px;color:var(--mu);border-left:3px solid var(--ac);padding-left:8px;margin:2px 0;text-align:left}
+.c .r{background:var(--card);border-radius:12px;margin:3px 3px 0 0;color:#fff}.c .r.on{outline:1px solid var(--ac)}
 </style>
 </head>
 <body>
@@ -56,6 +59,7 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 <main>
 <header id="titulo"></header>
 <div id="msgs"></div>
+<div id="resp" hidden><span></span><button type="button" aria-label="Cancelar resposta">✕</button></div>
 <form id="f"><label title="Enviar arquivo">📎<input id="arq" type="file"></label><input id="t" placeholder="Mensagem" maxlength="2000" autocomplete="off"><button class="go">Enviar</button></form>
 </main>
 <aside id="info"><h2>ONLINE AGORA</h2><div id="online"></div></aside>
@@ -88,6 +92,7 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
  sala=db.channel("concord");
  sala.on("postgres_changes",{event:"*",schema:"public",table:"mensagens"},p=>{
    const m=p.new;if(p.eventType==="INSERT"&&m.canal!==canal&&m.autor!==eu.id){novas.add(m.canal);canais()}carregar()})
+  .on("postgres_changes",{event:"*",schema:"public",table:"reacoes"},carregar)
   .on("presence",{event:"join"},({newPresences})=>{if(newPresences.some(n=>!pessoas.some(p=>p.id===n.id)))carregarFotos()})
   .on("presence",{event:"sync"},mostrarOnline)
   .on("broadcast",{event:"foto"},carregarFotos)
@@ -95,10 +100,18 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
  canais();carregar();
 }));
 
+const EMOJIS=["👍","❤️","😂","😮","😢","🔥"];
+let resposta=null;
+function responder(m,nome){resposta=m&&{id:m.id};$("#resp").hidden=!m;if(m){$("#resp span").textContent="Respondendo a "+nome+": "+m.texto.slice(0,60);$("#t").focus()}}
+async function reagir(m,emoji){
+ const minha=m.reacoes.some(r=>r.emoji===emoji&&r.autor===eu.id);
+ erro((minha?await db.from("reacoes").delete().match({mensagem:m.id,autor:eu.id,emoji}):await db.from("reacoes").insert({mensagem:m.id,emoji})).error);
+ carregar();
+}
 let fotos={},pessoas=[],novas=new Set();
 const chaveDM=id=>"dm:"+[eu.id,id].sort().join(":");
 const outro=c=>c.split(":").slice(1).find(i=>i!==eu.id)||eu.id;
-function abrir(c){canal=c;novas.delete(c);$("#msgs").replaceChildren();canais();carregar()}
+function abrir(c){responder(null);canal=c;novas.delete(c);$("#msgs").replaceChildren();canais();carregar()}
 function avatar(nome,id){const a=el("div",nome[0].toUpperCase());a.className="av";a.style.background="hsl("+[...nome].reduce((t,c)=>t+c.charCodeAt(0)*7,0)%360+" 50% 45%)";if(fotos[id]){a.textContent="";a.style.backgroundImage="url('"+fotos[id]+"')"}return a}
 function mostrarOnline(){
  const u=new Map(Object.values(sala.presenceState()).map(v=>[v[0].id,v[0].nome]));
@@ -132,21 +145,29 @@ function canais(){
 
 async function carregar(){
  const pedido=canal;
- const {data,error}=await db.from("mensagens").select("*, perfis(nome)").eq("canal",pedido).order("criado_em",{ascending:false}).limit(100);
+ const {data,error}=await db.from("mensagens").select("*, perfis(nome), reacoes(emoji, autor)").eq("canal",pedido).order("criado_em",{ascending:false}).limit(100);
  if(erro(error)||pedido!==canal)return;
- $("#msgs").replaceChildren(...data.reverse().map(m=>{
+ const caixa=$("#msgs"),noFim=!caixa.childElementCount||caixa.scrollHeight-caixa.scrollTop-caixa.clientHeight<80;
+ caixa.replaceChildren(...data.reverse().map(m=>{
   const nome=m.perfis?.nome||"Sem nome",linha=el("div",""),d=el("div",""),b=el("div",m.texto);
   linha.className="m"+(m.autor===eu.id?" eu":"");d.className="c";b.className="b";
   d.append(el("small",nome+", "+new Date(m.criado_em).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})),el("br",""),b);
   linha.append(avatar(nome,m.autor),d);
   if(/\.(png|jpe?g|gif|webp)$/i.test(m.arquivo||""))db.storage.from("arquivos").createSignedUrl(m.arquivo,3600).then(({data})=>{
-   if(!data)return;const i=el("img","");i.src=data.signedUrl;i.alt=m.texto;i.onload=()=>$("#msgs").scrollTop=1e9;b.append(i)});
+   if(!data)return;const i=el("img","");i.src=data.signedUrl;i.alt=m.texto;i.onload=()=>{if(noFim)caixa.scrollTop=1e9};b.append(i)});
   if(m.arquivo)d.append(el("button","Baixar arquivo",()=>baixar(m.arquivo)));
   if(m.autor===eu.id)d.append(
    el("button","Editar",async()=>{const t=prompt("Editar:",m.texto);if(t){erro((await db.from("mensagens").update({texto:t}).eq("id",m.id)).error);carregar()}}),
    el("button","Apagar",async()=>{if(!confirm("Apagar mensagem?"))return;if(m.arquivo)await db.storage.from("arquivos").remove([m.arquivo]);erro((await db.from("mensagens").delete().eq("id",m.id)).error);carregar()}));
+  if(m.resposta_a){const o=data.find(x=>x.id===m.resposta_a),q=el("div",o?(o.perfis?.nome||"Sem nome")+": "+o.texto.slice(0,80):"Resposta a uma mensagem antiga");q.className="q";d.insertBefore(q,b)}
+  const barra=el("div","");
+  EMOJIS.forEach(e=>{const n=m.reacoes.filter(r=>r.emoji===e);if(!n.length)return;const x=el("button",e+" "+n.length,()=>reagir(m,e));x.className="r"+(n.some(r=>r.autor===eu.id)?" on":"");barra.append(x)});
+  const escolha=el("span","");escolha.hidden=true;
+  EMOJIS.forEach(e=>escolha.append(el("button",e,()=>reagir(m,e))));
+  barra.append(el("button","Responder",()=>responder(m,nome)),el("button","Reagir",()=>escolha.hidden=!escolha.hidden),escolha);
+  d.append(barra);
   return linha}));
- $("#msgs").scrollTop=1e9;
+ if(noFim)caixa.scrollTop=1e9;
 }
 
 async function baixar(caminho){
@@ -154,9 +175,10 @@ async function baixar(caminho){
  if(!erro(error))location.href=data.signedUrl;
 }
 async function enviar(texto,arquivo,destino=canal){
- const e=erro((await db.from("mensagens").insert({canal:destino,texto,arquivo})).error);
- if(!e)carregar();return !e;
+ const e=erro((await db.from("mensagens").insert({canal:destino,texto,arquivo,resposta_a:resposta?.id??null})).error);
+ if(!e){responder(null);carregar()}return !e;
 }
+$("#resp button").onclick=()=>responder(null);
 $("#f").onsubmit=async ev=>{ev.preventDefault();const t=$("#t").value.trim();if(t&&await enviar(t))$("#t").value=""};
 $("#arq").onchange=async ev=>{
  const f=ev.target.files[0];if(!f)return;
