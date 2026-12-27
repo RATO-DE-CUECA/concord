@@ -67,6 +67,10 @@ header{padding:12px 18px}
 .av{border-radius:10px;color:#fff}
 @media(hover:hover){.c>div:last-child button:not(.r){opacity:0}.m:hover button,.m:focus-within button{opacity:1!important}}
 form#f{border-radius:8px}
+body,select,textarea,.c>small,#canais button.on,#privadas button.on,.c .r{color:var(--tx,#f1f0f7)}
+#abrirconfig{margin-top:auto}.lista{display:grid;gap:6px}.lista #troca{margin:0;background:var(--card);padding:9px 13px;font-size:inherit;color:inherit;text-align:center}
+#temas{display:flex;flex-wrap:wrap;gap:6px}#cor{width:56px;height:32px;padding:2px}
+@media(max-width:600px){#abrirconfig{margin:0}}
 </style>
 </head>
 <body>
@@ -79,7 +83,7 @@ form#f{border-radius:8px}
 <small id="aviso" role="status"></small>
 </form>
 <div id="app" hidden>
-<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><button id="novocanal">+ Novo canal</button><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">Trocar foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="meuperfil">Meu perfil</button><button id="sino"></button><button id="sair">Sair</button></aside>
+<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><button id="novocanal">+ Novo canal</button><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><button id="abrirconfig">Configurações</button></aside>
 <main>
 <header id="titulo"></header>
 <div id="voz" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 18px">
@@ -92,6 +96,13 @@ form#f{border-radius:8px}
 </main>
 <aside id="info"><h2>ONLINE AGORA</h2><div id="online"></div></aside>
 </div>
+<dialog id="config">
+<h2 style="margin:0 0 8px;font-size:16px;color:var(--tx)">Configurações</h2>
+<div class="lista"><button id="meuperfil">Meu perfil</button><label id="troca">Trocar foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sino"></button></div>
+<h2>Tema do CONCORD</h2><div id="temas"></div>
+<label style="display:flex;justify-content:space-between;align-items:center;padding:8px 0">Cor de destaque<input id="cor" type="color"></label>
+<div class="lista"><button id="sair">Sair</button><form method="dialog"><button style="width:100%">Fechar</button></form></div>
+</dialog>
 <dialog id="perfil">
 <img id="capa" alt="">
 <div id="pquem" class="p" style="margin:10px 0 0"></div>
@@ -157,7 +168,7 @@ async function verPerfil(id){
  $("#perfil").showModal();
  if(p.banner){const {data}=await db.storage.from("arquivos").createSignedUrl(p.banner,3600);if(data&&$("#capa").dataset.id===id)$("#capa").src=data.signedUrl}
 }
-$("#meuperfil").onclick=()=>verPerfil(eu.id);
+$("#meuperfil").onclick=()=>{$("#config").close();verPerfil(eu.id)};
 $("#pform").onsubmit=async ev=>{
  ev.preventDefault();
  const dados={bio:$("#bio").value.trim(),status:$("#status").value},f=$("#banner").files[0];
@@ -266,6 +277,28 @@ $("#ventrar").onclick=async()=>{
 };
 $("#vmudo").onclick=()=>{const t=call.mic.getAudioTracks()[0];t.enabled=!t.enabled;$("#vmudo").textContent=t.enabled?"Mutar":"Ativar microfone"};
 $("#vsair").onclick=sairVoz;
+const TEMAS={
+ Roxo:["#221d3d","#17132b","#342d5c","#7c5cff","#aaa4cc"],
+ Azul:["#16243a","#0f192b","#233a5c","#3b82f6","#9db0cc"],
+ Verde:["#162b24","#0f1f1a","#22443a","#1f9d6c","#9bbfb0"],
+ Vermelho:["#301a1f","#211115","#4a272f","#d9465a","#c9a2a8"],
+ Rosa:["#331b2e","#231220","#4f2a47","#d6459a","#cba3c0"],
+ Preto:["#111113","#08080a","#222226","#7c5cff","#9a9ca3"],
+ Claro:["#eceaf6","#ffffff","#dedaf0","#6247e5","#5f5a78","#1c1930"]};
+let tema="Roxo",corPropria="";
+try{tema=localStorage.getItem("tema")||tema;corPropria=localStorage.getItem("cor")||""}catch{}
+function aplicarTema(){
+ const t=TEMAS[tema]||TEMAS.Roxo,r=document.documentElement.style;
+ ["--side","--main","--card","--ac","--mu"].forEach((v,i)=>r.setProperty(v,t[i]));
+ r.setProperty("--tx",t[5]||"#f1f0f7");r.colorScheme=t[5]?"light":"dark";
+ if(corPropria)r.setProperty("--ac",corPropria);
+ $("#cor").value=corPropria||t[3];
+ try{localStorage.setItem("tema",tema);localStorage.setItem("cor",corPropria)}catch{}
+}
+Object.keys(TEMAS).forEach(n=>$("#temas").append(el("button",n,()=>{tema=n;corPropria="";aplicarTema()})));
+$("#cor").oninput=e=>{corPropria=e.target.value;aplicarTema()};
+$("#abrirconfig").onclick=()=>$("#config").showModal();
+aplicarTema();
 let resposta=null,listaCanais=["geral","jogos","planos"];
 async function carregarCanais(){
  const {data}=await db.from("canais").select("nome").order("criado_em");
