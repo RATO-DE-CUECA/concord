@@ -19,7 +19,7 @@ h1{font-size:19px}h2,small{font-size:11px;color:var(--mu);font-weight:500}h2{mar
 #canais{display:flex;flex-direction:column;gap:2px}
 #canais button{text-align:left;background:none;color:var(--mu)}
 #canais button.on{background:var(--card);color:#fff}
-#sair{margin-top:auto}
+#troca{margin-top:auto;font-size:13px}#foto{display:none}.av{background-size:cover!important;background-position:center!important}
 main{display:flex;flex-direction:column;min-width:0;min-height:0}
 header{padding:14px 18px;border-bottom:1px solid var(--card);font-weight:600}
 #msgs{flex:1;overflow-y:auto;padding:18px}
@@ -48,7 +48,7 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 <small id="aviso" role="status"></small>
 </form>
 <div id="app" hidden>
-<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><button id="sair">Sair</button></aside>
+<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sair">Sair</button></aside>
 <main>
 <header id="titulo"></header>
 <div id="msgs"></div>
@@ -83,12 +83,35 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
  eu=s.user;$("#auth").hidden=true;$("#app").hidden=false;
  sala=db.channel("concord");
  sala.on("postgres_changes",{event:"*",schema:"public",table:"mensagens"},carregar)
-  .on("presence",{event:"sync"},()=>{const n=Object.values(sala.presenceState()).map(v=>v[0].nome);$("#online").replaceChildren(...[...new Set(n)].map(x=>{const p=el("div","");p.className="p";p.append(avatar(x),el("span",x));return p}))})
-  .subscribe(async st=>{if(st==="SUBSCRIBED"){await sala.track({nome:eu.user_metadata.nome||"Sem nome"});carregar()}});
+  .on("presence",{event:"sync"},mostrarOnline)
+  .on("broadcast",{event:"foto"},carregarFotos)
+  .subscribe(async st=>{if(st==="SUBSCRIBED"){await sala.track({id:eu.id,nome:eu.user_metadata.nome||"Sem nome"});carregarFotos()}});
  canais();carregar();
 }));
 
-function avatar(nome){const a=el("div",nome[0].toUpperCase());a.className="av";a.style.background="hsl("+[...nome].reduce((t,c)=>t+c.charCodeAt(0)*7,0)%360+" 50% 45%)";return a}
+let fotos={};
+function avatar(nome,id){const a=el("div",nome[0].toUpperCase());a.className="av";a.style.background="hsl("+[...nome].reduce((t,c)=>t+c.charCodeAt(0)*7,0)%360+" 50% 45%)";if(fotos[id]){a.textContent="";a.style.backgroundImage="url('"+fotos[id]+"')"}return a}
+function mostrarOnline(){
+ const u=new Map(Object.values(sala.presenceState()).map(v=>[v[0].id,v[0].nome]));
+ $("#online").replaceChildren(...[...u].map(([id,x])=>{const p=el("div","");p.className="p";p.append(avatar(x,id),el("span",x));return p}));
+}
+async function carregarFotos(){
+ const {data}=await db.from("perfis").select("id, foto").not("foto","is",null);
+ if(data?.length){
+  const r=await db.storage.from("arquivos").createSignedUrls(data.map(p=>p.foto),86400);
+  data.forEach((p,i)=>fotos[p.id]=r.data?.[i]?.signedUrl);
+ }
+ mostrarOnline();carregar();
+}
+$("#foto").onchange=async ev=>{
+ const f=ev.target.files[0];ev.target.value="";if(!f)return;
+ if(f.size>2e6)return alert("Escolha uma imagem de até 2 MB.");
+ const caminho=eu.id+"/perfil-"+Date.now();
+ if(erro((await db.storage.from("arquivos").upload(caminho,f)).error))return;
+ if(erro((await db.from("perfis").update({foto:caminho}).eq("id",eu.id)).error))return;
+ await carregarFotos();
+ sala.send({type:"broadcast",event:"foto"});
+};
 function canais(){
  $("#titulo").textContent="# "+canal;
  $("#canais").replaceChildren(...["geral","jogos","planos"].map(c=>{const b=el("button","# "+c,()=>{canal=c;canais();carregar()});if(c===canal)b.className="on";return b}));
@@ -102,7 +125,7 @@ async function carregar(){
   const nome=m.perfis?.nome||"Sem nome",linha=el("div",""),d=el("div",""),b=el("div",m.texto);
   linha.className="m"+(m.autor===eu.id?" eu":"");d.className="c";b.className="b";
   d.append(el("small",nome+", "+new Date(m.criado_em).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})),el("br",""),b);
-  linha.append(avatar(nome),d);
+  linha.append(avatar(nome,m.autor),d);
   if(/\.(png|jpe?g|gif|webp)$/i.test(m.arquivo||""))db.storage.from("arquivos").createSignedUrl(m.arquivo,3600).then(({data})=>{
    if(!data)return;const i=el("img","");i.src=data.signedUrl;i.alt=m.texto;i.onload=()=>$("#msgs").scrollTop=1e9;b.append(i)});
   if(m.arquivo)d.append(el("button","Baixar arquivo",()=>baixar(m.arquivo)));
