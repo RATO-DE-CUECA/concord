@@ -55,7 +55,7 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 <small id="aviso" role="status"></small>
 </form>
 <div id="app" hidden>
-<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sair">Sair</button></aside>
+<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sino"></button><button id="sair">Sair</button></aside>
 <main>
 <header id="titulo"></header>
 <div id="msgs"></div>
@@ -91,7 +91,7 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
  eu=s.user;$("#auth").hidden=true;$("#app").hidden=false;
  sala=db.channel("concord");
  sala.on("postgres_changes",{event:"*",schema:"public",table:"mensagens"},p=>{
-   const m=p.new;if(p.eventType==="INSERT"&&m.canal!==canal&&m.autor!==eu.id){novas.add(m.canal);canais()}carregar()})
+   const m=p.new;if(p.eventType==="INSERT"&&m.autor!==eu.id)avisar(m);if(p.eventType==="INSERT"&&m.canal!==canal&&m.autor!==eu.id){novas.add(m.canal);canais()}carregar()})
   .on("postgres_changes",{event:"*",schema:"public",table:"reacoes"},carregar)
   .on("presence",{event:"join"},({newPresences})=>{if(newPresences.some(n=>!pessoas.some(p=>p.id===n.id)))carregarFotos()})
   .on("presence",{event:"sync"},mostrarOnline)
@@ -102,6 +102,33 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
 
 const EMOJIS=["👍","❤️","😂","😮","😢","🔥"];
 let resposta=null;
+let avisos=false,audio=null,perdidas=0;
+try{avisos=localStorage.getItem("avisos")==="1"}catch{}
+const rotuloSino=()=>$("#sino").textContent=avisos?"🔔 Notificações ligadas":"🔕 Ativar notificações";
+function ligarSom(){try{audio??=new AudioContext();audio.resume()}catch{}}
+document.addEventListener("click",ligarSom);
+function tocar(){
+ if(!audio)return;
+ const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+ o.frequency.value=880;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.25);
+ o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.25);
+}
+function avisar(m){
+ if(!avisos||(!document.hidden&&m.canal===canal))return;
+ tocar();
+ if(!document.hidden)return;
+ document.title="("+(++perdidas)+") CONCORD";
+ const de=pessoas.find(p=>p.id===m.autor)?.nome||"Alguém";
+ try{const n=new Notification(de+(m.canal.startsWith("dm:")?" (privado)":" em #"+m.canal),{body:m.texto.slice(0,100),tag:m.canal});
+  n.onclick=()=>{window.focus();abrir(m.canal);n.close()}}catch{}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){perdidas=0;document.title="CONCORD"}});
+$("#sino").onclick=async()=>{
+ avisos=!avisos;ligarSom();rotuloSino();
+ try{localStorage.setItem("avisos",avisos?"1":"0")}catch{}
+ if(avisos){tocar();if("Notification" in window&&Notification.permission==="default")await Notification.requestPermission()}
+};
+rotuloSino();
 function responder(m,nome){resposta=m&&{id:m.id};$("#resp").hidden=!m;if(m){$("#resp span").textContent="Respondendo a "+nome+": "+m.texto.slice(0,60);$("#t").focus()}}
 async function reagir(m,emoji){
  const minha=m.reacoes.some(r=>r.emoji===emoji&&r.autor===eu.id);
