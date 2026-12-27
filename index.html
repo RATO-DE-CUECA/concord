@@ -59,6 +59,7 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 <main>
 <header id="titulo"></header>
 <div id="msgs"></div>
+<small id="digita" role="status" style="padding:0 18px;min-height:18px"></small>
 <div id="resp" hidden><span></span><button type="button" aria-label="Cancelar resposta">✕</button></div>
 <form id="f"><label title="Enviar arquivo">📎<input id="arq" type="file"></label><input id="t" placeholder="Mensagem" maxlength="2000" autocomplete="off"><button class="go">Enviar</button></form>
 </main>
@@ -91,8 +92,11 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
  eu=s.user;$("#auth").hidden=true;$("#app").hidden=false;
  sala=db.channel("concord");
  sala.on("postgres_changes",{event:"*",schema:"public",table:"mensagens"},p=>{
-   const m=p.new;if(p.eventType==="INSERT"&&m.autor!==eu.id)avisar(m);if(p.eventType==="INSERT"&&m.canal!==canal&&m.autor!==eu.id){novas.add(m.canal);canais()}carregar()})
+   const m=p.new;if(p.eventType==="INSERT")parouDigitar(m.autor);if(p.eventType==="INSERT"&&m.autor!==eu.id)avisar(m);if(p.eventType==="INSERT"&&m.canal!==canal&&m.autor!==eu.id){novas.add(m.canal);canais()}carregar()})
   .on("postgres_changes",{event:"*",schema:"public",table:"reacoes"},carregar)
+  .on("broadcast",{event:"digitando"},({payload:p})=>{
+   clearTimeout(digitando.get(p.id)?.timer);
+   digitando.set(p.id,{nome:p.nome,canal:p.canal,timer:setTimeout(()=>parouDigitar(p.id),3500)});mostrarDigitando()})
   .on("presence",{event:"join"},({newPresences})=>{if(newPresences.some(n=>!pessoas.some(p=>p.id===n.id)))carregarFotos()})
   .on("presence",{event:"sync"},mostrarOnline)
   .on("broadcast",{event:"foto"},carregarFotos)
@@ -102,6 +106,12 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
 
 const EMOJIS=["👍","❤️","😂","😮","😢","🔥"];
 let resposta=null;
+const digitando=new Map();let ultimoAviso=0;
+function mostrarDigitando(){
+ const n=[...digitando.values()].filter(d=>d.canal===canal).map(d=>d.nome);
+ $("#digita").textContent=n.length?n.join(", ")+(n.length>1?" estão":" está")+" digitando...":"";
+}
+function parouDigitar(id){clearTimeout(digitando.get(id)?.timer);digitando.delete(id);mostrarDigitando()}
 let avisos=false,audio=null,perdidas=0;
 try{avisos=localStorage.getItem("avisos")==="1"}catch{}
 const rotuloSino=()=>$("#sino").textContent=avisos?"🔔 Notificações ligadas":"🔕 Ativar notificações";
@@ -138,7 +148,7 @@ async function reagir(m,emoji){
 let fotos={},pessoas=[],novas=new Set();
 const chaveDM=id=>"dm:"+[eu.id,id].sort().join(":");
 const outro=c=>c.split(":").slice(1).find(i=>i!==eu.id)||eu.id;
-function abrir(c){responder(null);canal=c;novas.delete(c);$("#msgs").replaceChildren();canais();carregar()}
+function abrir(c){responder(null);canal=c;ultimoAviso=0;mostrarDigitando();novas.delete(c);$("#msgs").replaceChildren();canais();carregar()}
 function avatar(nome,id){const a=el("div",nome[0].toUpperCase());a.className="av";a.style.background="hsl("+[...nome].reduce((t,c)=>t+c.charCodeAt(0)*7,0)%360+" 50% 45%)";if(fotos[id]){a.textContent="";a.style.backgroundImage="url('"+fotos[id]+"')"}return a}
 function mostrarOnline(){
  const u=new Map(Object.values(sala.presenceState()).map(v=>[v[0].id,v[0].nome]));
@@ -205,6 +215,11 @@ async function enviar(texto,arquivo,destino=canal){
  const e=erro((await db.from("mensagens").insert({canal:destino,texto,arquivo,resposta_a:resposta?.id??null})).error);
  if(!e){responder(null);carregar()}return !e;
 }
+$("#t").oninput=()=>{
+ if(!sala||!$("#t").value.trim()||Date.now()-ultimoAviso<2000)return;
+ ultimoAviso=Date.now();
+ sala.send({type:"broadcast",event:"digitando",payload:{id:eu.id,nome:eu.user_metadata.nome||"Sem nome",canal}});
+};
 $("#resp button").onclick=()=>responder(null);
 $("#f").onsubmit=async ev=>{ev.preventDefault();const t=$("#t").value.trim();if(t&&await enviar(t))$("#t").value=""};
 $("#arq").onchange=async ev=>{
