@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CONCORD</title>
+<style>
+:root{color-scheme:dark;--side:#1c1b22;--main:#15131f;--card:#27262f;--ac:#6c63ff;--mu:#98959f}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--main);color:#f1f0f7;font:14px/1.5 system-ui,sans-serif}
+button,input{font:inherit;color:inherit;border:0;border-radius:8px;padding:8px 12px;background:var(--card);min-width:0}
+button{cursor:pointer}.go{background:var(--ac)}
+[hidden]{display:none!important}
+#auth{max-width:340px;margin:auto;padding:40px 16px;display:grid;gap:10px}
+#app{display:grid;grid-template-columns:210px 1fr;height:100dvh}
+aside{background:var(--side);padding:12px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+.on{background:var(--ac)}
+small{color:var(--mu)}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+#msgs{flex:1;overflow-y:auto;padding:12px}
+.m{margin-bottom:12px;overflow-wrap:anywhere;white-space:pre-wrap}
+.m button{padding:0 6px;background:none;color:var(--mu);font-size:12px}
+form#f{display:flex;gap:6px;padding:8px}
+#t{flex:1}
+#arq{display:none}
+label{cursor:pointer;padding:8px}
+@media(max-width:600px){#app{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{flex-direction:row;align-items:center;overflow-x:auto}aside>*{flex:none}}
+</style>
+</head>
+<body>
+<form id="auth">
+<h1>CONCORD</h1>
+<input id="nome" placeholder="Nome de usuário (sem espaços)" pattern="[A-Za-z0-9_]{3,20}" title="3 a 20 letras sem acento, números ou _" autocapitalize="none" autocomplete="username" required>
+<input id="senha" type="password" placeholder="Senha (mínimo 6)" minlength="6" required>
+<button class="go" value="entrar">Entrar</button>
+<button value="criar">Criar conta</button>
+<small id="aviso" role="status"></small>
+</form>
+<div id="app" hidden>
+<aside><b>CONCORD</b><span id="canais"></span><small id="online"></small><button id="sair">Sair</button></aside>
+<main>
+<div id="msgs"></div>
+<form id="f"><label title="Enviar arquivo">📎<input id="arq" type="file"></label><input id="t" placeholder="Mensagem" maxlength="2000" autocomplete="off"><button class="go">Enviar</button></form>
+</main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// PREENCHA com os dados do seu projeto Supabase (use só a chave pública)
+const URL_SB="https://hbuzzgxlnzeihwfxsqrd.supabase.co";
+const CHAVE="sb_publishable_F2XedhXR6W2k9X5SxMTEIA_3jPdfpiC";
+
+const $=s=>document.querySelector(s);
+if(URL_SB.startsWith("COLE"))$("#aviso").textContent="Falta colocar a URL e a chave do Supabase no index.html.";
+const db=supabase.createClient(URL_SB.startsWith("COLE")?"https://exemplo.supabase.co":URL_SB,CHAVE);
+let eu=null,canal="geral",sala=null;
+const erro=e=>{if(e)alert("Erro: "+e.message);return e};
+function el(tag,txt,fn){const e=document.createElement(tag);e.textContent=txt;if(fn)e.onclick=fn;return e}
+
+$("#auth").onsubmit=async ev=>{
+ ev.preventDefault();
+ const acao=ev.submitter?.value||"entrar",nome=$("#nome").value,password=$("#senha").value;
+ const email=nome.toLowerCase()+"@concord-amigos.com"; // endereço interno, nenhum email é enviado
+ const r=acao==="criar"?await db.auth.signUp({email,password,options:{data:{nome}}}):await db.auth.signInWithPassword({email,password});
+ $("#aviso").textContent=r.error?r.error.message:r.data.session?"":"Desative Confirm email no Supabase.";
+};
+$("#sair").onclick=async()=>{await db.auth.signOut();location.reload()};
+
+db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
+ if(!s||eu)return;
+ eu=s.user;$("#auth").hidden=true;$("#app").hidden=false;
+ sala=db.channel("concord");
+ sala.on("postgres_changes",{event:"*",schema:"public",table:"mensagens"},carregar)
+  .on("presence",{event:"sync"},()=>{const n=Object.values(sala.presenceState()).map(v=>v[0].nome);$("#online").textContent="Online: "+[...new Set(n)].join(", ")})
+  .subscribe(async st=>{if(st==="SUBSCRIBED"){await sala.track({nome:eu.user_metadata.nome||"Sem nome"});carregar()}});
+ canais();carregar();
+}));
+
+function canais(){
+ $("#canais").replaceChildren(...["geral","jogos","planos"].map(c=>{const b=el("button","# "+c,()=>{canal=c;canais();carregar()});if(c===canal)b.className="on";return b}));
+}
+
+async function carregar(){
+ const pedido=canal;
+ const {data,error}=await db.from("mensagens").select("*, perfis(nome)").eq("canal",pedido).order("criado_em",{ascending:false}).limit(100);
+ if(erro(error)||pedido!==canal)return;
+ $("#msgs").replaceChildren(...data.reverse().map(m=>{
+  const d=el("div","");d.className="m";
+  d.append(el("small",(m.perfis?.nome||"Sem nome")+", "+new Date(m.criado_em).toLocaleString("pt-BR")),el("div",m.texto));
+  if(m.arquivo)d.append(el("button","Baixar arquivo",()=>baixar(m.arquivo)));
+  if(m.autor===eu.id)d.append(
+   el("button","Editar",async()=>{const t=prompt("Editar:",m.texto);if(t){erro((await db.from("mensagens").update({texto:t}).eq("id",m.id)).error);carregar()}}),
+   el("button","Apagar",async()=>{if(!confirm("Apagar mensagem?"))return;if(m.arquivo)await db.storage.from("arquivos").remove([m.arquivo]);erro((await db.from("mensagens").delete().eq("id",m.id)).error);carregar()}));
+  return d}));
+ $("#msgs").scrollTop=1e9;
+}
+
+async function baixar(caminho){
+ const {data,error}=await db.storage.from("arquivos").createSignedUrl(caminho,60,{download:true});
+ if(!erro(error))location.href=data.signedUrl;
+}
+async function enviar(texto,arquivo){
+ const e=erro((await db.from("mensagens").insert({canal,texto,arquivo})).error);
+ if(!e)carregar();return !e;
+}
+$("#f").onsubmit=async ev=>{ev.preventDefault();const t=$("#t").value.trim();if(t&&await enviar(t))$("#t").value=""};
+$("#arq").onchange=async ev=>{
+ const f=ev.target.files[0];if(!f)return;
+ const caminho=eu.id+"/"+Date.now()+"-"+f.name.replace(/[^\w.-]/g,"_");
+ if(!erro((await db.storage.from("arquivos").upload(caminho,f)).error))await enviar("📎 "+f.name,caminho);
+ ev.target.value="";
+};
+</script>
+</body>
+</html>
