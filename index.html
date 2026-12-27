@@ -43,6 +43,10 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 #resp{margin:0 12px;padding:6px 10px;border-left:3px solid var(--ac);display:flex;justify-content:space-between;gap:8px;color:var(--mu);font-size:12px}
 .q{font-size:12px;color:var(--mu);border-left:3px solid var(--ac);padding-left:8px;margin:2px 0;text-align:left}
 .c .r{background:var(--card);border-radius:12px;margin:3px 3px 0 0;color:#fff}.c .r.on{outline:1px solid var(--ac)}
+dialog{margin:auto;width:min(360px,92vw);background:var(--side);color:inherit;border:0;border-radius:16px;padding:16px}
+dialog::backdrop{background:#000a}
+#capa{width:100%;height:110px;object-fit:cover;border-radius:10px;background:var(--ac)}
+#pform{display:grid;gap:8px;margin-top:10px}select,textarea{font:inherit;color:inherit;background:var(--card);border:0;border-radius:10px;padding:9px}
 </style>
 </head>
 <body>
@@ -55,7 +59,7 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 <small id="aviso" role="status"></small>
 </form>
 <div id="app" hidden>
-<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><button id="novocanal">+ Novo canal</button><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="sino"></button><button id="sair">Sair</button></aside>
+<aside><h1>CONCORD</h1><h2>CANAIS DE TEXTO</h2><span id="canais"></span><button id="novocanal">+ Novo canal</button><h2>CONVERSAS PRIVADAS</h2><span id="privadas"></span><label id="troca">📷 Trocar minha foto<input id="foto" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="meuperfil">👤 Meu perfil</button><button id="sino"></button><button id="sair">Sair</button></aside>
 <main>
 <header id="titulo"></header>
 <div id="msgs"></div>
@@ -65,6 +69,18 @@ form#f{display:flex;gap:6px;margin:12px;background:var(--card);padding:6px;borde
 </main>
 <aside id="info"><h2>ONLINE AGORA</h2><div id="online"></div></aside>
 </div>
+<dialog id="perfil">
+<img id="capa" alt="">
+<div id="pquem" class="p" style="margin:10px 0 0"></div>
+<p id="pbio" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+<form id="pform">
+<textarea id="bio" maxlength="200" rows="3" placeholder="Sua biografia"></textarea>
+<select id="status" aria-label="Status"><option value="online">🟢 Online</option><option value="ausente">🌙 Ausente</option><option value="ocupado">⛔ Ocupado</option></select>
+<small>Banner (imagem de até 2 MB)</small><input id="banner" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+<button class="go">Salvar</button>
+</form>
+<form method="dialog" style="margin-top:8px"><button>Fechar</button></form>
+</dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 // PREENCHA com os dados do seu projeto Supabase (use só a chave pública)
@@ -106,6 +122,31 @@ db.auth.onAuthStateChange((evento,s)=>setTimeout(async()=>{
 }));
 
 const EMOJIS=["👍","❤️","😂","😮","😢","🔥"];
+const ICONE={online:"🟢",ausente:"🌙",ocupado:"⛔"};
+async function verPerfil(id){
+ const p=pessoas.find(x=>x.id===id);if(!p)return;
+ const meu=id===eu.id;
+ $("#pquem").replaceChildren(avatar(p.nome,id),el("b",p.nome+" "+(ICONE[p.status]||"")));
+ $("#pbio").textContent=meu?"":p.bio||"Sem biografia.";
+ $("#pform").hidden=!meu;
+ if(meu){$("#bio").value=p.bio||"";$("#status").value=p.status||"online";$("#banner").value=""}
+ $("#capa").removeAttribute("src");$("#capa").dataset.id=id;
+ $("#perfil").showModal();
+ if(p.banner){const {data}=await db.storage.from("arquivos").createSignedUrl(p.banner,3600);if(data&&$("#capa").dataset.id===id)$("#capa").src=data.signedUrl}
+}
+$("#meuperfil").onclick=()=>verPerfil(eu.id);
+$("#pform").onsubmit=async ev=>{
+ ev.preventDefault();
+ const dados={bio:$("#bio").value.trim(),status:$("#status").value},f=$("#banner").files[0];
+ if(f){
+  if(f.size>2e6)return alert("Escolha uma imagem de até 2 MB.");
+  dados.banner=eu.id+"/banner-"+Date.now();
+  if(erro((await db.storage.from("arquivos").upload(dados.banner,f)).error))return;
+ }
+ if(erro((await db.from("perfis").update(dados).eq("id",eu.id)).error))return;
+ $("#perfil").close();await carregarFotos();
+ sala.send({type:"broadcast",event:"foto"});
+};
 let resposta=null,listaCanais=["geral","jogos","planos"];
 async function carregarCanais(){
  const {data}=await db.from("canais").select("nome").order("criado_em");
@@ -129,7 +170,7 @@ function tocar(){
  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.25);
 }
 function avisar(m){
- if(!avisos||(!document.hidden&&m.canal===canal))return;
+ if(pessoas.find(p=>p.id===eu.id)?.status==="ocupado"||!avisos||(!document.hidden&&m.canal===canal))return;
  tocar();
  if(!document.hidden)return;
  document.title="("+(++perdidas)+") CONCORD";
@@ -157,10 +198,10 @@ function abrir(c){responder(null);canal=c;ultimoAviso=0;mostrarDigitando();novas
 function avatar(nome,id){const a=el("div",nome[0].toUpperCase());a.className="av";a.style.background="hsl("+[...nome].reduce((t,c)=>t+c.charCodeAt(0)*7,0)%360+" 50% 45%)";if(fotos[id]){a.textContent="";a.style.backgroundImage="url('"+fotos[id]+"')"}return a}
 function mostrarOnline(){
  const u=new Map(Object.values(sala.presenceState()).map(v=>[v[0].id,v[0].nome]));
- $("#online").replaceChildren(...[...u].map(([id,x])=>{const p=el("div","");p.className="p";p.append(avatar(x,id),el("span",x));return p}));
+ $("#online").replaceChildren(...[...u].map(([id,x])=>{const p=el("div","");p.className="p";p.append(avatar(x,id),el("span",x+" "+(ICONE[pessoas.find(q=>q.id===id)?.status]||"")));p.onclick=()=>verPerfil(id);p.style.cursor="pointer";return p}));
 }
 async function carregarFotos(){
- const {data}=await db.from("perfis").select("id, nome, foto");
+ const {data}=await db.from("perfis").select("*");
  pessoas=data||[];
  const comFoto=pessoas.filter(p=>p.foto);
  if(comFoto.length){
@@ -194,7 +235,7 @@ async function carregar(){
   const nome=m.perfis?.nome||"Sem nome",linha=el("div",""),d=el("div",""),b=el("div",m.texto);
   linha.className="m"+(m.autor===eu.id?" eu":"");d.className="c";b.className="b";
   d.append(el("small",nome+", "+new Date(m.criado_em).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})),el("br",""),b);
-  linha.append(avatar(nome,m.autor),d);
+  const foto=avatar(nome,m.autor);foto.onclick=()=>verPerfil(m.autor);foto.style.cursor="pointer";linha.append(foto,d);
   if(/\.(png|jpe?g|gif|webp)$/i.test(m.arquivo||""))db.storage.from("arquivos").createSignedUrl(m.arquivo,3600).then(({data})=>{
    if(!data)return;const i=el("img","");i.src=data.signedUrl;i.alt=m.texto;i.onload=()=>{if(noFim)caixa.scrollTop=1e9};b.append(i)});
   if(m.arquivo)d.append(el("button","Baixar arquivo",()=>baixar(m.arquivo)));
